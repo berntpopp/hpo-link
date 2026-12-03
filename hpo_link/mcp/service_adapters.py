@@ -1,8 +1,9 @@
 """Lazily-constructed singleton services for MCP tools.
 
-The repository is opened against the already-built SQLite index. If the index
-is not present yet, services are built without a repository — tools then return
-``upstream_unavailable``. hpo-link has no live API, so there is no fallback client.
+One shared :class:`HpoRepository` (backed by its bounded SQLite pool) is opened
+against the built SQLite index and shared across :class:`HpoService` and
+:class:`AnnotationService`. If the index is not present yet, services are built
+without a repository — tools then return ``upstream_unavailable``.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from hpo_link.services.hpo_service import HpoService
 
 logger = logging.getLogger(__name__)
 
+_repo: HpoRepository | None = None
 _hpo_service: HpoService | None = None
 _annotation_service: AnnotationService | None = None
 
@@ -35,12 +37,20 @@ def _open_repo() -> HpoRepository | None:
     return repo
 
 
+def _get_shared_repo() -> HpoRepository | None:
+    """Return the single process-wide HpoRepository (opening lazily if absent)."""
+    global _repo
+    if _repo is None:
+        _repo = _open_repo()
+    return _repo
+
+
 def _build_hpo_service() -> HpoService:
-    return HpoService(_open_repo())
+    return HpoService(_get_shared_repo())
 
 
 def _build_annotation_service() -> AnnotationService:
-    return AnnotationService(_open_repo())
+    return AnnotationService(_get_shared_repo())
 
 
 def get_hpo_service() -> HpoService:
@@ -60,10 +70,20 @@ def get_annotation_service() -> AnnotationService:
 
 
 def reset_services() -> None:
-    """Drop the cached services so the next call re-opens the repository."""
-    global _hpo_service, _annotation_service
-    _hpo_service = None
-    _annotation_service = None
+    """Drop the cached services and close their shared repository."""
+    global _repo, _hpo_service, _annotation_service
+    old_repo, _repo = _repo, None
+    old_hpo, _hpo_service = _hpo_service, None
+    old_ann, _annotation_service = _annotation_service, None
+    seen: set[int] = set()
+    for repo in (
+        old_repo,
+        old_hpo._repo if isinstance(old_hpo, HpoService) else None,
+        old_ann._repo if isinstance(old_ann, AnnotationService) else None,
+    ):
+        if isinstance(repo, HpoRepository) and id(repo) not in seen:
+            seen.add(id(repo))
+            repo.close()
     # Clear the capabilities version cache so it is recomputed after reset.
     try:
         from hpo_link.mcp.capabilities import _VERSION_CACHE

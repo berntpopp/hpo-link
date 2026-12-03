@@ -7,6 +7,7 @@ standard provenance fields (``hpo_version``, ``recommended_citation``).
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from hpo_link.constants import RECOMMENDED_CITATION
@@ -19,8 +20,6 @@ from hpo_link.services.phenotype_index import PhenotypeIndex, load_index
 from hpo_link.services.phenotype_rank import rank_payload
 from hpo_link.services.resolution import Resolver
 from hpo_link.services.shaping import shape_annotation_rows
-
-_DESCENDANT_LIMIT = 10_000
 
 
 class AnnotationService:
@@ -36,6 +35,7 @@ class AnnotationService:
         self._repo = repo
         self._hpo_version: str | None = None
         self._phenotype_index: PhenotypeIndex | None = None
+        self._index_lock = threading.Lock()
 
     # -- provenance ------------------------------------------------------------
 
@@ -67,14 +67,6 @@ class AnnotationService:
         raises :class:`~hpo_link.exceptions.NotFoundError` on a miss.
         """
         return Resolver(self._db).resolve_term_id(term)
-
-    def _expand_hpo_ids(self, hpo_id: str, include_descendants: bool) -> list[str]:
-        """Return a sorted list of HPO ids: ``{hpo_id}`` optionally unioned with descendants."""
-        ids: set[str] = {hpo_id}
-        if include_descendants:
-            for d in self._db.descendants(hpo_id, limit=_DESCENDANT_LIMIT, offset=0):
-                ids.add(d["hpo_id"])
-        return sorted(ids)
 
     def _provenance(self, mode: str = "compact") -> dict[str, str | None]:
         """Return the standard provenance block appended to every response.
@@ -167,10 +159,13 @@ class AnnotationService:
             NotFoundError: When the term cannot be resolved.
         """
         hpo_id = self._resolve_to_id(term)
-        hpo_ids = self._expand_hpo_ids(hpo_id, include_descendants)
 
-        rows = self._db.genes_for_phenotype(hpo_ids, limit, offset)
-        total = self._db.count_genes_for_phenotype(hpo_ids)
+        rows = self._db.genes_for_phenotype(
+            [hpo_id], limit, offset, include_descendants=include_descendants
+        )
+        total = self._db.count_genes_for_phenotype(
+            [hpo_id], include_descendants=include_descendants
+        )
         shaped = shape_annotation_rows(list(rows), mode=response_mode)
         pag = page_fields(total=total, returned=len(shaped), limit=limit, offset=offset)
 
@@ -249,10 +244,13 @@ class AnnotationService:
             NotFoundError: When the term cannot be resolved.
         """
         hpo_id = self._resolve_to_id(term)
-        hpo_ids = self._expand_hpo_ids(hpo_id, include_descendants)
 
-        rows = self._db.diseases_for_phenotype(hpo_ids, limit, offset)
-        total = self._db.count_diseases_for_phenotype(hpo_ids)
+        rows = self._db.diseases_for_phenotype(
+            [hpo_id], limit, offset, include_descendants=include_descendants
+        )
+        total = self._db.count_diseases_for_phenotype(
+            [hpo_id], include_descendants=include_descendants
+        )
         shaped = shape_annotation_rows(list(rows), mode=response_mode)
         pag = page_fields(total=total, returned=len(shaped), limit=limit, offset=offset)
 
@@ -362,7 +360,10 @@ class AnnotationService:
             InvalidInputError: Empty/malformed ``hpo_ids`` or no informative term.
         """
         if self._phenotype_index is None:
-            self._phenotype_index = load_index(self._db._conn)
+            with self._index_lock:
+                if self._phenotype_index is None:
+                    with self._db._connection() as conn:
+                        self._phenotype_index = load_index(conn)
         payload = rank_payload(
             self._phenotype_index,
             hpo_ids,

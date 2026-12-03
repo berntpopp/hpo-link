@@ -13,6 +13,7 @@ from hpo_link.buildinfo import build_info
 from hpo_link.config import settings
 from hpo_link.exceptions import DataUnavailableError
 from hpo_link.logging_config import configure_logging
+from hpo_link.mcp.service_adapters import reset_services
 from hpo_link.runtime_data_identity import expected_identity, verify_runtime_identity
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     try:
         yield
     finally:
+        reset_services()
         logger.info("hpo-link shutting down")
 
 

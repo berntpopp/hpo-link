@@ -49,12 +49,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev --frozen
 
-      # Static checks + a single parallel test run (xdist). Fast feedback on every PR.
-      - name: Run CI checks (format, lint, typecheck, tests)
-        run: make ci-local
+      # Static checks (format, lint, typecheck) followed by a single pytest run with coverage.
+      - name: Run static checks (format, lint, typecheck)
+        run: make lint-all
 
-      # Coverage gate runs only on push to main to avoid a second full test run on
-      # every PR iteration (concurrency-cancel + this split are the compute savers).
-      - name: Coverage gate
-        if: github.event_name == 'push' && matrix.python-version == '3.14'
+      - name: Run tests with coverage gate
         run: make test-cov

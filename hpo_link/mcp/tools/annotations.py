@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import Field
@@ -395,7 +396,8 @@ def register_annotation_tools(mcp: FastMCP) -> None:
             args["candidate_genes"] = candidate_genes
 
         async def call() -> dict[str, Any]:
-            payload = get_annotation_service().score_genes_for_phenotypes(
+            payload = await asyncio.to_thread(
+                get_annotation_service().score_genes_for_phenotypes,
                 hpo_ids,
                 excluded_hpo_ids=excluded_hpo_ids,
                 candidate_genes=candidate_genes,

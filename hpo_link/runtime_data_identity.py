@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,35 @@ _IDENTITY_KEYS = frozenset(
         "hpoa_version",
     }
 )
+
+
+_SHA256_CACHE_LOCK = threading.Lock()
+_SHA256_CACHE: dict[tuple[str, int, int, int, int, int], str] = {}
+_SHA256_CACHE_MAX = 8
+
+
+def _stat_key(path: Path) -> tuple[str, int, int, int, int, int]:
+    try:
+        st = path.stat()
+    except OSError as exc:
+        raise DataUnavailableError("The selected HPO database is unavailable.") from exc
+    return (str(path), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def _cached_tree_sha256(resolved_database: Path) -> str:
+    """Return ``canonical_tree_sha256`` cached by ``(path, dev, ino, size, mtime_ns, ctime_ns)``."""
+    key = _stat_key(resolved_database)
+    with _SHA256_CACHE_LOCK:
+        cached = _SHA256_CACHE.get(key)
+    if cached is not None:
+        return cached
+    digest = canonical_tree_sha256(resolved_database)
+    if _stat_key(resolved_database) == key:
+        with _SHA256_CACHE_LOCK:
+            if len(_SHA256_CACHE) >= _SHA256_CACHE_MAX:
+                _SHA256_CACHE.clear()
+            _SHA256_CACHE[key] = digest
+    return digest
 
 
 def _read_identity(path: Path) -> dict[str, Any]:
@@ -66,7 +96,7 @@ def _verify_runtime_database(
     }
     if identity != expected:
         raise DataUnavailableError("The selected HPO data release does not match its pin.")
-    if canonical_tree_sha256(resolved_database) != requirement.expanded_tree_sha256:
+    if _cached_tree_sha256(resolved_database) != requirement.expanded_tree_sha256:
         raise DataUnavailableError("The selected HPO SQLite bytes do not match their pin.")
     try:
         connection = sqlite3.connect(f"file:{resolved_database}?mode=ro&immutable=1", uri=True)

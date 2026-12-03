@@ -67,6 +67,7 @@ services:
       - HPO_LINK_TRANSPORT=unified
       - HPO_LINK_MCP_PATH=/mcp
       - 'HPO_LINK_ALLOWED_HOSTS=["localhost","127.0.0.1","::1","hpo-link.genefoundry.org"]'
+      - 'HPO_LINK_ALLOWED_ORIGINS=["https://hpo-link.genefoundry.org"]'
       - HPO_LINK_LOG_LEVEL=${LOG_LEVEL_API:-INFO}
       - HPO_LINK_LOG_FORMAT=json
       - HPO_LINK_DATA__DATA_DIR=/data

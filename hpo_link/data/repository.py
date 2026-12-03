@@ -11,10 +11,14 @@ import json
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hpo_link.data.annotations_repository import AnnotationsMixin
+from hpo_link.data.pool import ReadOnlySqlitePool
 from hpo_link.exceptions import DataUnavailableError
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
 
 _FTS_TOKEN_RE = re.compile(r"[^\s\"]+")
 
@@ -55,22 +59,22 @@ class HpoRepository(AnnotationsMixin):
             raise DataUnavailableError(
                 "The local HPO database is not available. Build it with `hpo-link-data build`."
             )
-        try:
-            self._conn = sqlite3.connect(
-                f"file:{self._path}?mode=ro&immutable=1",
-                uri=True,
-                check_same_thread=False,
-            )
-        except sqlite3.Error as exc:  # pragma: no cover - rare OS-level failure
-            raise DataUnavailableError("The local HPO database could not be opened.") from exc
-        self._conn.row_factory = sqlite3.Row
+        self._pool = ReadOnlySqlitePool(self._path)
         # Caches for the xref-prefix vocabulary (the DB is read-only, so it never changes).
         self._xref_prefixes: list[str] | None = None
         self._xref_prefix_map: dict[str, str] | None = None
 
+    def _connection(self) -> AbstractContextManager[sqlite3.Connection]:
+        return self._pool.connection()
+
+    @property
+    def _conn(self) -> sqlite3.Connection:
+        """Legacy read-only connection handle for callers/tests inspecting SQLite directly."""
+        return self._pool.compat_connection()
+
     def close(self) -> None:
-        """Close the underlying SQLite connection."""
-        self._conn.close()
+        """Close all pooled SQLite connections."""
+        self._pool.close()
 
     # -- helpers ---------------------------------------------------------------
 
@@ -113,7 +117,7 @@ class HpoRepository(AnnotationsMixin):
     def read_meta(self) -> dict[str, Any]:
         """Return build provenance from the ``meta`` table."""
         try:
-            row = self._conn.execute("SELECT * FROM meta WHERE id = 1").fetchone()
+            row = self._pool.fetchone("SELECT * FROM meta WHERE id = 1")
         except sqlite3.Error as exc:
             raise DataUnavailableError("The local HPO database could not be read.") from exc
         return dict(row) if row is not None else {}
@@ -122,15 +126,15 @@ class HpoRepository(AnnotationsMixin):
 
     def get_term(self, hpo_id: str) -> dict[str, Any] | None:
         """Return the ``term`` row for a canonical HP id, or ``None``."""
-        row = self._conn.execute("SELECT * FROM term WHERE hpo_id = ?", (hpo_id,)).fetchone()
+        row = self._pool.fetchone("SELECT * FROM term WHERE hpo_id = ?", (hpo_id,))
         return self._term_from_row(row) if row is not None else None
 
     def resolve_label(self, label: str) -> list[dict[str, Any]]:
         """Resolve a label/synonym to candidate ``(hpo_id, label_type)`` rows."""
-        rows = self._conn.execute(
+        rows = self._pool.fetchall(
             "SELECT hpo_id, label_type FROM term_lookup WHERE lookup_label = ?",
             (label.upper(),),
-        ).fetchall()
+        )
         return [{"hpo_id": r["hpo_id"], "label_type": r["label_type"]} for r in rows]
 
     def search(
@@ -157,8 +161,9 @@ class HpoRepository(AnnotationsMixin):
             f"WHERE {where}"
         )
         try:
-            rows = self._conn.execute(sql, (exact_label, match, limit, offset)).fetchall()
-            total = int(self._conn.execute(count_sql, (match,)).fetchone()["n"])
+            with self._connection() as conn:
+                rows = conn.execute(sql, (exact_label, match, limit, offset)).fetchall()
+                total = int(conn.execute(count_sql, (match,)).fetchone()["n"])
         except sqlite3.Error:
             return self._search_like(
                 query, limit=limit, include_obsolete=include_obsolete, offset=offset
@@ -185,18 +190,19 @@ class HpoRepository(AnnotationsMixin):
             where += " AND is_obsolete = 0"
         # Same exact-match boost as the FTS path (D1): the boost `?` is bound first (SELECT),
         # then the LIKE pattern (WHERE). Keeps the two search paths consistent.
-        rows = self._conn.execute(
-            f"SELECT hpo_id, name, definition, {_exact_boost_sql('term.hpo_id')} "  # noqa: S608
-            f"AS exact_boost FROM term WHERE {where} "
-            "ORDER BY exact_boost DESC, name LIMIT ? OFFSET ?",
-            (exact_label, pattern, limit, offset),
-        ).fetchall()
-        total = int(
-            self._conn.execute(
-                f"SELECT COUNT(*) AS n FROM term WHERE {where}",  # noqa: S608
-                (pattern,),
-            ).fetchone()["n"]
-        )
+        with self._connection() as conn:
+            rows = conn.execute(
+                f"SELECT hpo_id, name, definition, {_exact_boost_sql('term.hpo_id')} "  # noqa: S608
+                f"AS exact_boost FROM term WHERE {where} "
+                "ORDER BY exact_boost DESC, name LIMIT ? OFFSET ?",
+                (exact_label, pattern, limit, offset),
+            ).fetchall()
+            total = int(
+                conn.execute(
+                    f"SELECT COUNT(*) AS n FROM term WHERE {where}",  # noqa: S608
+                    (pattern,),
+                ).fetchone()["n"]
+            )
         hits = [
             {
                 "hpo_id": r["hpo_id"],
@@ -212,59 +218,57 @@ class HpoRepository(AnnotationsMixin):
 
     def parents(self, hpo_id: str) -> list[dict[str, Any]]:
         """Immediate parent terms of ``hpo_id``."""
-        rows = self._conn.execute(
+        rows = self._pool.fetchall(
             "SELECT p.parent_id AS hpo_id, t.name FROM hpo_parent p "
             "LEFT JOIN term t ON t.hpo_id = p.parent_id WHERE p.hpo_id = ? ORDER BY t.name",
             (hpo_id,),
-        ).fetchall()
+        )
         return [{"hpo_id": r["hpo_id"], "name": r["name"]} for r in rows]
 
     def children(self, hpo_id: str) -> list[dict[str, Any]]:
         """Immediate child terms of ``hpo_id``."""
-        rows = self._conn.execute(
+        rows = self._pool.fetchall(
             "SELECT p.hpo_id AS hpo_id, t.name FROM hpo_parent p "
             "LEFT JOIN term t ON t.hpo_id = p.hpo_id WHERE p.parent_id = ? ORDER BY t.name",
             (hpo_id,),
-        ).fetchall()
+        )
         return [{"hpo_id": r["hpo_id"], "name": r["name"]} for r in rows]
 
     def ancestors(self, hpo_id: str, *, limit: int, offset: int = 0) -> list[dict[str, Any]]:
         """Transitive ancestors of ``hpo_id`` (via the closure table)."""
-        rows = self._conn.execute(
+        rows = self._pool.fetchall(
             "SELECT t.hpo_id, t.name FROM hpo_closure c "
             "JOIN term t ON t.hpo_id = c.ancestor_id "
             "WHERE c.hpo_id = ? AND c.ancestor_id != ? ORDER BY t.name LIMIT ? OFFSET ?",
             (hpo_id, hpo_id, limit, offset),
-        ).fetchall()
+        )
         return [{"hpo_id": r["hpo_id"], "name": r["name"]} for r in rows]
 
     def descendants(self, hpo_id: str, *, limit: int, offset: int = 0) -> list[dict[str, Any]]:
         """Transitive descendants of ``hpo_id`` (via the closure table)."""
-        rows = self._conn.execute(
+        rows = self._pool.fetchall(
             "SELECT t.hpo_id, t.name FROM hpo_closure c "
             "JOIN term t ON t.hpo_id = c.hpo_id "
             "WHERE c.ancestor_id = ? AND c.hpo_id != ? ORDER BY t.name LIMIT ? OFFSET ?",
             (hpo_id, hpo_id, limit, offset),
-        ).fetchall()
+        )
         return [{"hpo_id": r["hpo_id"], "name": r["name"]} for r in rows]
 
     def count_ancestors(self, hpo_id: str) -> int:
         """Total transitive ancestors of ``hpo_id`` (excluding self)."""
-        return int(
-            self._conn.execute(
-                "SELECT COUNT(*) AS n FROM hpo_closure WHERE hpo_id = ? AND ancestor_id != ?",
-                (hpo_id, hpo_id),
-            ).fetchone()["n"]
+        row = self._pool.fetchone(
+            "SELECT COUNT(*) AS n FROM hpo_closure WHERE hpo_id = ? AND ancestor_id != ?",
+            (hpo_id, hpo_id),
         )
+        return int(row["n"]) if row is not None else 0
 
     def count_descendants(self, hpo_id: str) -> int:
         """Total transitive descendants of ``hpo_id`` (excluding self)."""
-        return int(
-            self._conn.execute(
-                "SELECT COUNT(*) AS n FROM hpo_closure WHERE ancestor_id = ? AND hpo_id != ?",
-                (hpo_id, hpo_id),
-            ).fetchone()["n"]
+        row = self._pool.fetchone(
+            "SELECT COUNT(*) AS n FROM hpo_closure WHERE ancestor_id = ? AND hpo_id != ?",
+            (hpo_id, hpo_id),
         )
+        return int(row["n"]) if row is not None else 0
 
     # -- cross-references ------------------------------------------------------
 
@@ -276,7 +280,7 @@ class HpoRepository(AnnotationsMixin):
         Cached — the DB is read-only.
         """
         if self._xref_prefixes is None:
-            rows = self._conn.execute("SELECT DISTINCT prefix FROM xref ORDER BY prefix").fetchall()
+            rows = self._pool.fetchall("SELECT DISTINCT prefix FROM xref ORDER BY prefix")
             self._xref_prefixes = [r["prefix"] for r in rows]
         return self._xref_prefixes
 
@@ -304,7 +308,7 @@ class HpoRepository(AnnotationsMixin):
             sql += f" AND x.prefix IN ({placeholders})"
             params.extend(prefixes)
         sql += " ORDER BY x.prefix, x.object_id"
-        rows = self._conn.execute(sql, tuple(params)).fetchall()
+        rows = self._pool.fetchall(sql, tuple(params))
         return [
             {"prefix": r["prefix"], "object_id": r["object_id"], "origin": r["origin"]}
             for r in rows
@@ -337,12 +341,12 @@ class HpoRepository(AnnotationsMixin):
         if match is None:
             return []
         where, params = match
-        rows = self._conn.execute(
+        rows = self._pool.fetchall(
             "SELECT DISTINCT x.hpo_id, t.name FROM xref x "  # noqa: S608 - fixed fragment
             f"JOIN term t ON t.hpo_id = x.hpo_id WHERE {where} "
             "ORDER BY t.name LIMIT ? OFFSET ?",
             (*params, limit, offset),
-        ).fetchall()
+        )
         return [{"hpo_id": r["hpo_id"], "name": r["name"]} for r in rows]
 
     def count_hpo_for_xref(self, xref_id: str) -> int:
@@ -351,13 +355,12 @@ class HpoRepository(AnnotationsMixin):
         if match is None:
             return 0
         where, params = match
-        return int(
-            self._conn.execute(
-                "SELECT COUNT(*) AS n FROM "  # noqa: S608 - fixed fragment
-                f"(SELECT DISTINCT x.hpo_id FROM xref x WHERE {where})",
-                tuple(params),
-            ).fetchone()["n"]
+        row = self._pool.fetchone(
+            "SELECT COUNT(*) AS n FROM "  # noqa: S608 - fixed fragment
+            f"(SELECT DISTINCT x.hpo_id FROM xref x WHERE {where})",
+            tuple(params),
         )
+        return int(row["n"]) if row is not None else 0
 
     def counts(self) -> dict[str, int]:
         """Return row counts for all principal tables (for diagnostics fallback).
@@ -365,24 +368,23 @@ class HpoRepository(AnnotationsMixin):
         Keys exactly match the diagnostics counts dict:
         ``terms, obsolete, closure, xref, disease_phenotype, gene_phenotype, gene_disease``.
         """
-        return {
-            "terms": self._count("term"),
-            "obsolete": int(
-                self._conn.execute(
-                    "SELECT COUNT(*) AS n FROM term WHERE is_obsolete = 1"
-                ).fetchone()["n"]
-            ),
-            "closure": self._count("hpo_closure"),
-            "xref": self._count("xref"),
-            "disease_phenotype": self._count("disease_phenotype"),
-            "gene_phenotype": self._count("gene_phenotype"),
-            "gene_disease": self._count("gene_disease"),
-        }
+        with self._connection() as conn:
+            obsolete_row = conn.execute(
+                "SELECT COUNT(*) AS n FROM term WHERE is_obsolete = 1"
+            ).fetchone()
+            return {
+                "terms": self._count(conn, "term"),
+                "obsolete": int(obsolete_row["n"]),
+                "closure": self._count(conn, "hpo_closure"),
+                "xref": self._count(conn, "xref"),
+                "disease_phenotype": self._count(conn, "disease_phenotype"),
+                "gene_phenotype": self._count(conn, "gene_phenotype"),
+                "gene_disease": self._count(conn, "gene_disease"),
+            }
 
-    def _count(self, table: str) -> int:
-        return int(
-            self._conn.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"]  # noqa: S608
-        )
+    @staticmethod
+    def _count(conn: sqlite3.Connection, table: str) -> int:
+        return int(conn.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"])  # noqa: S608
 
 
 def _json_or(value: Any, default: Any) -> Any:

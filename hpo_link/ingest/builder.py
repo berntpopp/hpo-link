@@ -318,7 +318,8 @@ def build_database(
             parsed = parse_hp_json(text)
             logger.info("parsed_ontology", terms=len(parsed.terms), version=parsed.version)
 
-            with sqlite3.connect(tmp_path) as conn:
+            conn = sqlite3.connect(tmp_path)
+            try:
                 conn.executescript(load_schema_sql())
                 term_count, obsolete_count = _load_terms(conn, parsed)
                 closure_count = _load_graph(conn, parsed)
@@ -347,7 +348,12 @@ def build_database(
                 )
                 _insert_meta(conn, meta)
                 conn.commit()
-            conn.close()
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                conn.execute("PRAGMA journal_mode = DELETE")
+                conn.execute("ANALYZE")
+                conn.commit()
+            finally:
+                conn.close()
             os.replace(tmp_path, config.data.db_path)
             logger.info(
                 "database_built",

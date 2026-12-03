@@ -238,7 +238,7 @@ def test_warm_ranking_is_fast_on_shipped_data() -> None:
         runs.append(time.process_time() - t)
     warm = statistics.median(runs)
     print(f"cold index build {cold:.2f}s, warm 8-term ranking median {warm * 1000:.1f} ms")
-    assert payload["total"] > 4000 and payload["results"][0]["matched_terms"]
+    assert payload["total"] > 4000 and payload["genes"][0]["matched_terms"]
     assert warm < 0.050
 
 

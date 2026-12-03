@@ -3,7 +3,7 @@
 
 # Base image pinned by digest (manifest-list) for byte-reproducible rebuilds —
 # Container & Deployment Hardening Standard v1, rule 2. Bump via Renovate/Dependabot.
-FROM python:3.14-slim@sha256:0741d101873c12ab927e6f8653feb8862b9bd58771177acb1b885b95141f91b4 AS builder
+FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -33,7 +33,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.8.7@sha256:1e26f9a868360eeb32500a35e05787ffff
 RUN uv sync --frozen --no-dev --active --no-install-project
 
 
-FROM python:3.14-slim@sha256:0741d101873c12ab927e6f8653feb8862b9bd58771177acb1b885b95141f91b4 AS prepared
+FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS prepared
 
 
 # Release identity is supplied by the central container-release workflow.
@@ -72,8 +72,8 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
 
-RUN groupadd --system app && \
-    useradd --system --gid app --home /home/app --create-home app && \
+RUN groupadd --system --gid 999 app && \
+    useradd --system --uid 999 --gid app --home /home/app --create-home app && \
     mkdir -p /data && \
     chown -R app:app /data /home/app
 
