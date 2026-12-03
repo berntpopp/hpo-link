@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-03
+
+### Fixed
+
+- SQLite repository and runtime hardening: SQL `hpo_closure` descendant queries, scalar `disease_name` lookup, `DELETE` journal mode, stat-cached `/health`, and bounded SQLite connection pool (`hpo_link/data/pool.py`, added to `container-release.json` `image_allowlist`).
+
+### Changed
+
+- Re-vendored fleet conformance probes and hardened CI and Docker configuration.
+- Verified upstream HPO dataset unchanged (`db-v2026-09-01`).
+
 ## [0.16.1] - 2026-11-26
 
 ### Fixed

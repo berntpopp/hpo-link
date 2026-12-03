@@ -39,9 +39,11 @@
       "opt/venv/lib/python3.14/site-packages/beartype/_check/cls/hint/data/hintdataerror.py",
       "home/app/web/hpo_link/data/__init__.py",
       "home/app/web/hpo_link/data/annotations_repository.py",
+      "home/app/web/hpo_link/data/pool.py",
       "home/app/web/hpo_link/data/repository.py",
       "opt/venv/lib/python3.14/site-packages/hpo_link/data/__init__.py",
       "opt/venv/lib/python3.14/site-packages/hpo_link/data/annotations_repository.py",
+      "opt/venv/lib/python3.14/site-packages/hpo_link/data/pool.py",
       "opt/venv/lib/python3.14/site-packages/hpo_link/data/repository.py"
     ],
     "schema_compatibility": [
