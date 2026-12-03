@@ -350,7 +350,9 @@ def build_database(
                 conn.commit()
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                 conn.execute("PRAGMA journal_mode = DELETE")
-                conn.execute("ANALYZE")
+                from genefoundry_core.sqlite_pool import finalize_readonly_db
+
+                finalize_readonly_db(conn)
                 conn.commit()
             finally:
                 conn.close()

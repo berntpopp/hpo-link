@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-03
+
+### Changed
+
+- Adopt `genefoundry-core` v0.2.0 (`ReadOnlySqlitePool` with immutable mode + 64 MiB `mmap_size`, build-time `finalize_readonly_db()` running `ANALYZE` + `PRAGMA optimize`, and `DataVersionHeaderMiddleware` emitting `X-GF-Data-Version`).
+
 ## [0.16.2] - 2026-12-03
 
 ### Fixed

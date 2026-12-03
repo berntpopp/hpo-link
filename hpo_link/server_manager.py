@@ -18,11 +18,13 @@ if TYPE_CHECKING:
 def create_http_app() -> FastAPI:
     """Create the FastAPI host behind the strict outer request guard."""
     from fastmcp.server.http import HostOriginGuardMiddleware
+    from genefoundry_core.http_security import add_data_version_header
 
     from hpo_link.app import create_app
     from hpo_link.config import settings
 
     fastapi_app = create_app()
+    add_data_version_header(fastapi_app, lambda: settings.immutable_data.release_tag)
     fastapi_app.add_middleware(
         HostOriginGuardMiddleware,
         allowed_hosts=settings.allowed_hosts,
