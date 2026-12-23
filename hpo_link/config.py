@@ -18,6 +18,7 @@ from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator, 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from hpo_link import __version__
+from hpo_link.constants import RELEASE_METADATA_MAX_BYTES
 
 # Project root: <repo>/hpo_link/config.py -> <repo>
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -128,8 +129,17 @@ class HPODataConfig(BaseModel):
         default=128 * 1024,
         ge=1,
         description=(
-            "GitHub metadata cap; manifest measured 550 bytes on 2026-07-10. "
-            "Override with HPO_LINK_DATA__MAX_MANIFEST_BYTES if metadata grows."
+            "Data-release manifest cap; manifest measured 550 bytes on 2026-07-10. "
+            "Override with HPO_LINK_DATA__MAX_MANIFEST_BYTES if manifests grow."
+        ),
+    )
+    max_release_metadata_bytes: int = Field(
+        default=RELEASE_METADATA_MAX_BYTES,
+        ge=1,
+        description=(
+            "GitHub Releases API response cap; this repository's release list measured "
+            "539,465 bytes on 2026-12-23. Override with "
+            "HPO_LINK_DATA__MAX_RELEASE_METADATA_BYTES as release histories grow."
         ),
     )
     max_bundle_bytes: int = Field(

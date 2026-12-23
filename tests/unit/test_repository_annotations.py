@@ -176,3 +176,11 @@ def test_diseases_for_gene_gli3(repo: HpoRepository) -> None:
     rows = repo.diseases_for_gene("symbol", "GLI3", 100)
     ids = {r["disease_id"] for r in rows}
     assert "OMIM:146510" in ids
+
+
+def test_diseases_for_phenotype_skips_explicit_not_rows(repo: HpoRepository) -> None:
+    """An HPOA ``NOT`` row says the disease lacks the phenotype; it is not a match."""
+    # The only OMIM:106210 / HP:0000118 fixture row is qualified NOT.
+    rows = repo.diseases_for_phenotype(["HP:0000118"], 100)
+    assert "OMIM:106210" not in {r["database_id"] for r in rows}
+    assert repo.count_diseases_for_phenotype(["HP:0000118"]) == len(rows)
