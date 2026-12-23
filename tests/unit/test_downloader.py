@@ -9,7 +9,7 @@ import pytest
 import respx
 from structlog.testing import capture_logs
 
-from hpo_link.constants import GITHUB_RELEASES_LATEST_URL
+from hpo_link.constants import GITHUB_RELEASES_LATEST_URL, RELEASE_METADATA_MAX_BYTES
 from hpo_link.exceptions import DownloadError
 from hpo_link.ingest.downloader import (
     download_file,
@@ -54,17 +54,18 @@ def test_resolve_latest_version() -> None:
         assert resolve_latest_version(c) == "2026-06-06"
 
 
-def test_data_config_uses_the_shared_128_kib_metadata_ceiling() -> None:
-    """Resolver and immutable-release manifests share one documented safe default."""
+def test_data_config_separates_manifest_and_release_metadata_ceilings() -> None:
+    """Our own manifest is tiny; a GitHub release document grows with its assets."""
     from hpo_link.config import HPODataConfig
 
     assert HPODataConfig().max_manifest_bytes == 131072
+    assert HPODataConfig().max_release_metadata_bytes == RELEASE_METADATA_MAX_BYTES
 
 
-@pytest.mark.parametrize("size", [131071, 131072])
+@pytest.mark.parametrize("size", [131073, RELEASE_METADATA_MAX_BYTES])
 @respx.mock
-def test_resolve_latest_version_accepts_metadata_at_the_128_kib_boundary(size: int) -> None:
-    """The metadata ceiling admits a complete body at or below 128 KiB."""
+def test_resolve_latest_version_accepts_metadata_up_to_the_ceiling(size: int) -> None:
+    """Upstream release metadata outgrew 128 KiB in December 2026 and broke the data build."""
     body = b'{"tag_name":"v2026-06-23"}'
     response = body + (b" " * (size - len(body)))
     respx.get(GITHUB_RELEASES_LATEST_URL).mock(
@@ -76,15 +77,18 @@ def test_resolve_latest_version_accepts_metadata_at_the_128_kib_boundary(size: i
 
 
 @respx.mock
-def test_resolve_latest_version_rejects_metadata_larger_than_128_kib() -> None:
-    """The streamed ceiling rejects the first byte beyond the exact 128 KiB limit."""
+def test_resolve_latest_version_rejects_metadata_larger_than_the_ceiling() -> None:
+    """The streamed ceiling rejects the first byte beyond the exact limit."""
     body = b'{"tag_name":"v2026-06-23"}'
-    response = body + (b" " * (131073 - len(body)))
+    response = body + (b" " * (RELEASE_METADATA_MAX_BYTES + 1 - len(body)))
     respx.get(GITHUB_RELEASES_LATEST_URL).mock(
         return_value=httpx.Response(200, stream=httpx.ByteStream(response))
     )
 
-    with httpx.Client() as client, pytest.raises(DownloadError, match="exceeded 131072 bytes"):
+    with (
+        httpx.Client() as client,
+        pytest.raises(DownloadError, match=f"exceeded {RELEASE_METADATA_MAX_BYTES} bytes"),
+    ):
         resolve_latest_version(client)
 
 
@@ -94,12 +98,15 @@ def test_resolve_latest_version_rejects_oversized_content_length_before_reading(
     respx.get(GITHUB_RELEASES_LATEST_URL).mock(
         return_value=httpx.Response(
             200,
-            headers={"Content-Length": "131073"},
+            headers={"Content-Length": str(RELEASE_METADATA_MAX_BYTES + 1)},
             content=b'{"tag_name":"v2026-06-23"}',
         )
     )
 
-    with httpx.Client() as client, pytest.raises(DownloadError, match="Content-Length 131073"):
+    with (
+        httpx.Client() as client,
+        pytest.raises(DownloadError, match=f"Content-Length {RELEASE_METADATA_MAX_BYTES + 1}"),
+    ):
         resolve_latest_version(client)
 
 
@@ -241,3 +248,27 @@ def test_source_stream_limit_preserves_existing_file(tmp_path: Path) -> None:
 
     assert destination.read_bytes() == b"old-valid"
     assert list(tmp_path.glob("*.download.tmp")) == []
+
+
+@respx.mock
+def test_missing_local_file_is_refetched_despite_cached_validators(tmp_path: Path) -> None:
+    """A 304 for a deleted file would leave the build without that source for good."""
+    url = "https://purl.obolibrary.org/source"
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        conditional = "If-None-Match" in request.headers
+        return httpx.Response(304) if conditional else httpx.Response(200, content=b"{}")
+
+    respx.get(url).mock(side_effect=answer)
+    with httpx.Client(follow_redirects=False) as client:
+        result = download_file(
+            client,
+            url,
+            tmp_path / "genes_to_disease.txt",
+            force=False,
+            cached_validators={"etag": '"v1"', "last_modified": None},
+            config=_settings(tmp_path),  # type: ignore[arg-type]
+        )
+
+    assert result.not_modified is False
+    assert result.path is not None and result.path.exists()

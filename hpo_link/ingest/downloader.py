@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import httpx
 import structlog
 
-from hpo_link.constants import GITHUB_RELEASES_LATEST_URL, obo_purl
+from hpo_link.constants import GITHUB_RELEASES_LATEST_URL, RELEASE_METADATA_MAX_BYTES, obo_purl
 from hpo_link.exceptions import DownloadError
 from hpo_link.ingest.download_security import (
     DownloadPolicy,
@@ -32,7 +32,6 @@ if TYPE_CHECKING:
 logger = structlog.get_logger()
 
 CACHE_FILENAME = "download_cache.json"
-_METADATA_MAX_BYTES = 128 * 1024
 
 #: HPO ships releases tagged as an ISO calendar date (e.g. ``v2026-06-06``). The
 #: resolved version is interpolated into the OBO PURL request path AND flows into
@@ -82,7 +81,9 @@ class DownloadResult:
     content_length: int | None = None
 
 
-def resolve_latest_version(client: httpx.Client, *, max_bytes: int = _METADATA_MAX_BYTES) -> str:
+def resolve_latest_version(
+    client: httpx.Client, *, max_bytes: int = RELEASE_METADATA_MAX_BYTES
+) -> str:
     """Resolve the latest HPO release tag from the GitHub Releases API.
 
     Returns the tag name with a leading ``v`` stripped (e.g. ``"2026-06-06"``).
@@ -168,7 +169,9 @@ def download_file(
     """
     key = dest.name
     headers: dict[str, str] = {"User-Agent": config.data.user_agent}
-    if not force:
+    # Validators only describe a file we still hold: without it a 304 leaves no path, and
+    # the caller would build an index that silently lacks these annotations.
+    if not force and dest.exists():
         if cached_validators.get("etag"):
             headers["If-None-Match"] = str(cached_validators["etag"])
         if cached_validators.get("last_modified"):
@@ -186,7 +189,7 @@ def download_file(
                 logger.info("not_modified", url=url)
                 return DownloadResult(
                     key=key,
-                    path=dest if dest.exists() else None,
+                    path=dest,
                     etag=headers.get("If-None-Match"),
                     last_modified=headers.get("If-Modified-Since"),
                     not_modified=True,
@@ -242,7 +245,7 @@ def download_bulk(config: ServerSettings, *, force: bool = False) -> dict[str, D
     data_dir.mkdir(parents=True, exist_ok=True)
 
     with httpx.Client(follow_redirects=False, timeout=config.data.download_timeout) as client:
-        version = resolve_latest_version(client, max_bytes=config.data.max_manifest_bytes)
+        version = resolve_latest_version(client, max_bytes=config.data.max_release_metadata_bytes)
         logger.info("resolved_hpo_version", version=version)
 
         file_map: dict[str, str] = {

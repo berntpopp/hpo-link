@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
+import pytest
+
+from hpo_link.ingest import builder
 from hpo_link.ingest.builder import BuildMeta, build_database
+from hpo_link.ingest.downloader import DownloadResult
 
 
 def _settings(tmp_path: Path) -> object:
@@ -73,3 +78,26 @@ def test_build_database_db_meta_row_has_all_seven_counts(
     assert row["disease_phenotype_count"] >= 1
     assert row["gene_phenotype_count"] >= 1
     assert row["gene_disease_count"] >= 1
+
+
+def test_rebuild_retries_after_a_build_that_failed_post_download(
+    tmp_path: Path, mini_paths: dict[str, Path | None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 304 for files newer than the served database must still trigger a build."""
+    config = _settings(tmp_path)
+    current = {key: {"etag": '"new"', "last_modified": None} for key in mini_paths}
+    stale = {key: {"etag": '"old"', "last_modified": None} for key in mini_paths}
+    build_database(config, paths=mini_paths, validators=stale)  # type: ignore[arg-type]
+    results = {
+        key: DownloadResult(key=key, path=path, etag='"new"', last_modified=None, not_modified=True)
+        for key, path in mini_paths.items()
+    }
+    monkeypatch.setattr(builder, "download_bulk", lambda *_a, **_k: results)
+
+    first = builder.rebuild(config, force=False)  # type: ignore[arg-type]
+    second = builder.rebuild(config, force=False)  # type: ignore[arg-type]
+
+    assert first.changed is True
+    assert first.meta is not None
+    assert json.loads(first.meta.source_validators or "{}") == current
+    assert second.changed is False

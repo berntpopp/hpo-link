@@ -19,7 +19,7 @@ import httpx
 import structlog
 import zstandard
 
-from hpo_link.constants import GITHUB_DB_OWNER_REPO
+from hpo_link.constants import GITHUB_DB_OWNER_REPO, RELEASE_METADATA_MAX_BYTES
 from hpo_link.exceptions import DataUnavailableError, DownloadError
 from hpo_link.ingest.download_security import (
     DownloadPolicy,
@@ -32,7 +32,7 @@ from hpo_link.ingest.download_security import (
 
 logger = structlog.get_logger()
 
-_GH_RELEASES_URL = "https://api.github.com/repos/{owner_repo}/releases"
+_GH_RELEASES_URL = "https://api.github.com/repos/{owner_repo}/releases?per_page=100"
 _DEFAULT_MANIFEST_BYTES = 128 * 1024
 _DEFAULT_BUNDLE_BYTES = 128 * 1024 * 1024
 _DEFAULT_DATABASE_BYTES = 512 * 1024 * 1024
@@ -103,6 +103,7 @@ def find_prebuilt_asset(
     *,
     owner_repo: str = GITHUB_DB_OWNER_REPO,
     want_version: str | None = None,
+    max_release_metadata_bytes: int = RELEASE_METADATA_MAX_BYTES,
     max_manifest_bytes: int = _DEFAULT_MANIFEST_BYTES,
     max_bundle_bytes: int = _DEFAULT_BUNDLE_BYTES,
     max_database_bytes: int = _DEFAULT_DATABASE_BYTES,
@@ -122,7 +123,7 @@ def find_prebuilt_asset(
             client,
             url,
             headers={"Accept": "application/vnd.github+json"},
-            max_bytes=max_manifest_bytes,
+            max_bytes=max_release_metadata_bytes,
         )
     except httpx.HTTPStatusError as exc:
         logger.warning(

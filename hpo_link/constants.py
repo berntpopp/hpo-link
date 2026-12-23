@@ -20,6 +20,9 @@ STALE_AFTER_DAYS = 90
 
 GITHUB_OWNER_REPO = "obophenotype/human-phenotype-ontology"
 GITHUB_RELEASES_LATEST_URL = f"https://api.github.com/repos/{GITHUB_OWNER_REPO}/releases/latest"
+#: Ceiling for GitHub Releases API documents. They grow with every asset and release (HPO's
+#: ``latest`` passed 128 KiB in December 2026), so the bound only has to be finite.
+RELEASE_METADATA_MAX_BYTES = 8 * 1024 * 1024
 
 GITHUB_DB_OWNER_REPO = "berntpopp/hpo-link"
 

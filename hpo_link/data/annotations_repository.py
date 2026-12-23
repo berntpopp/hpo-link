@@ -166,7 +166,10 @@ class AnnotationsMixin:
         *,
         include_descendants: bool = False,
     ) -> list[dict[str, Any]]:
-        """Distinct diseases annotated to any of the given HPO ids (or their closure)."""
+        """Distinct diseases annotated to any of the given HPO ids (or their closure).
+
+        HPOA ``NOT`` rows record that a disease lacks the phenotype, so they never match.
+        """
         ids = list(hpo_ids)
         if not ids:
             return []
@@ -176,7 +179,7 @@ class AnnotationsMixin:
         rows = self._pool.fetchall(
             f"SELECT DISTINCT dp.database_id, dp.disease_name "  # noqa: S608
             f"FROM disease_phenotype dp "
-            f"WHERE {clause} "
+            f"WHERE {clause} AND dp.qualifier IS NOT 'NOT' "
             f"ORDER BY dp.database_id LIMIT ? OFFSET ?",
             (*params, limit, offset),
         )
@@ -194,7 +197,8 @@ class AnnotationsMixin:
             return 0
         clause, params = _hpo_filter_clause("hpo_id", ids, include_descendants=include_descendants)
         row = self._pool.fetchone(
-            f"SELECT COUNT(DISTINCT database_id) AS n FROM disease_phenotype WHERE {clause}",  # noqa: S608
+            f"SELECT COUNT(DISTINCT database_id) AS n FROM disease_phenotype "  # noqa: S608
+            f"WHERE {clause} AND qualifier IS NOT 'NOT'",
             params,
         )
         return int(row["n"]) if row is not None else 0

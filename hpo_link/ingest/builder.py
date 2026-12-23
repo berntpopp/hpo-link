@@ -411,6 +411,7 @@ def _try_prebuilt(config: ServerSettings) -> Path | None:
         with httpx.Client(follow_redirects=False, timeout=config.data.download_timeout) as client:
             asset = find_prebuilt_asset(
                 client,
+                max_release_metadata_bytes=config.data.max_release_metadata_bytes,
                 max_manifest_bytes=config.data.max_manifest_bytes,
                 max_bundle_bytes=config.data.max_bundle_bytes,
                 max_database_bytes=config.data.max_database_bytes,
@@ -470,15 +471,25 @@ def ensure_database(config: ServerSettings) -> Path:
     return db_path
 
 
+def _built_from(meta: BuildMeta, validators: dict[str, dict[str, str | None]]) -> bool:
+    """Whether *meta*'s build used the files these HTTP validators describe.
+
+    The download cache is written before the build, so after a failed build every file
+    answers ``304`` although the database still holds the previous release.
+    """
+    recorded = json.loads(meta.source_validators or "{}")
+    return all(recorded.get(key) == seen for key, seen in validators.items() if any(seen.values()))
+
+
 def rebuild(config: ServerSettings, *, force: bool) -> RebuildResult:
     """Download (conditionally) and rebuild the database, reusing an unchanged build."""
     results = download_bulk(config, force=force)
+    validators = _validators_from_results(results)
     all_not_modified = bool(results) and all(r.not_modified for r in results.values())
     if all_not_modified and config.data.db_path.exists():
         existing = read_meta(config.data.db_path)
-        if existing is not None:
+        if existing is not None and _built_from(existing, validators):
             return RebuildResult(changed=False, not_modified=True, meta=existing)
     paths: dict[str, Path | None] = {k: r.path for k, r in results.items()}
-    validators = _validators_from_results(results)
     meta = build_database(config, paths=paths, validators=validators)
     return RebuildResult(changed=True, not_modified=False, meta=meta)

@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-23
+
+### Fixed
+
+- Read GitHub release metadata under its own 8 MiB bound. The former 128 KiB bound was exceeded, so the scheduled data build and the prebuilt-database lookup failed.
+- `get_diseases_for_phenotype` no longer lists diseases that HPOA annotates with `NOT` for the phenotype.
+- Refetch a source file that is missing on disk instead of sending cached validators and accepting a `304`.
+- Rebuild the database when an earlier build failed after its download, instead of serving the previous release indefinitely.
+
+### Changed
+
+- Adopt `genefoundry-core` 0.2.1 (installed from a commit-pinned URL), refresh the locked dependencies and bump `github/codeql-action` to v4.39.6.
+
 ## [0.16.3] - 2026-12-03
 
 ### Changed
