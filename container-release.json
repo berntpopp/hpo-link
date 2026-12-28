@@ -30,8 +30,8 @@
   },
   "data": {
     "mode": "external-reference",
-    "release_tag": "db-v2026-09-01",
-    "digest": "sha256:be9e693abf9eabb06ad501e360084cc3fb039eef90ffe02912bfe83256af3999",
+    "release_tag": "db-v2026-12-09",
+    "digest": "sha256:2e8cd806144a2ddc897672bc9d78397e0183f0abc980112606428b0764773fee",
     "image_allowlist": [
       "opt/venv/lib/python3.14/site-packages/beartype/_check/cls/hint/data/__init__.py",
       "opt/venv/lib/python3.14/site-packages/beartype/_check/cls/hint/data/hintdataabc.py",

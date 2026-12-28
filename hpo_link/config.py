@@ -81,16 +81,16 @@ def _default_immutable_data_requirement() -> ImmutableDataRequirement:
     """Return the reviewed HPO reference bundle identity for production materialization."""
     return ImmutableDataRequirement(
         reference_root=Path("/data"),
-        release_tag="db-v2026-09-01",
+        release_tag="db-v2026-12-09",
         bundle_url=AnyHttpUrl(
             "https://github.com/berntpopp/hpo-link/releases/download/"
-            "db-v2026-09-01/hpo-2026-09-01.sqlite.zst"
+            "db-v2026-12-09/hpo-2026-12-09.sqlite.zst"
         ),
-        compressed_sha256="be9e693abf9eabb06ad501e360084cc3fb039eef90ffe02912bfe83256af3999",
-        expanded_tree_sha256="e2d0f59dcc4cc3438d57e73e9cdd472582b0517301dc5eae167d2ad61b4387b1",
+        compressed_sha256="2e8cd806144a2ddc897672bc9d78397e0183f0abc980112606428b0764773fee",
+        expanded_tree_sha256="940a2f4f8f1084ba8a6620cd87b3778b040c2c2d6d8ad51df417ca47133fe5df",
         schema_version=1,
-        hpo_version="2026-09-01",
-        hpoa_version="2026-09-02",
+        hpo_version="2026-12-09",
+        hpoa_version="2026-12-09",
         max_compressed_bytes=128 * 1024 * 1024,
         max_expanded_bytes=512 * 1024 * 1024,
     )

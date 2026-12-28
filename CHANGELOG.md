@@ -6,7 +6,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.16.4] - 2026-12-23
+## [0.16.4] - 2026-12-28
 
 ### Fixed
 
@@ -17,6 +17,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Re-pin the immutable HPO data release to `db-v2026-12-09` (HPO/HPOA `2026-12-09`; 20,606 terms, 289,954 disease-phenotype annotations, 333,072 gene-phenotype annotations, 15,988 gene-disease associations).
+- Align `docker/docker-compose.npm.yml` with Deploy Contract Standard v1 (`name: hpo-link`, `GF_IMAGE` fallback, explicit data volume name, and fleet internal subnet `10.251.5.0/28`).
 - Adopt `genefoundry-core` 0.2.1 (installed from a commit-pinned URL), refresh the locked dependencies and bump `github/codeql-action` to v4.39.6.
 
 ## [0.16.3] - 2026-12-03
