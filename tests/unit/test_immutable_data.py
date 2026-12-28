@@ -25,16 +25,16 @@ def test_default_requirement_matches_the_reviewed_published_hpo_bundle() -> None
     """The production default binds the exact bundle that the init sidecar fetches."""
     requirement = ServerSettings().immutable_data
 
-    assert requirement.release_tag == "db-v2026-09-01"
+    assert requirement.release_tag == "db-v2026-12-09"
     assert requirement.compressed_sha256 == (
-        "be9e693abf9eabb06ad501e360084cc3fb039eef90ffe02912bfe83256af3999"
+        "2e8cd806144a2ddc897672bc9d78397e0183f0abc980112606428b0764773fee"
     )
     assert requirement.expanded_tree_sha256 == (
-        "e2d0f59dcc4cc3438d57e73e9cdd472582b0517301dc5eae167d2ad61b4387b1"
+        "940a2f4f8f1084ba8a6620cd87b3778b040c2c2d6d8ad51df417ca47133fe5df"
     )
 
 
-def test_runtime_and_container_release_bind_the_same_september_data_identity() -> None:
+def test_runtime_and_container_release_bind_the_same_data_identity() -> None:
     requirement = ServerSettings().immutable_data
     release = json.loads((Path(__file__).parents[2] / "container-release.json").read_text())
     assert release["data_identity_contract"] == "runtime-v1"
@@ -69,8 +69,8 @@ def test_init_service_pins_match_data_manifest_in_base_and_npm_compose() -> None
             ServerSettings().immutable_data.expanded_tree_sha256
         )
         assert environment["HPO_LINK_IMMUTABLE_DATA__SCHEMA_VERSION"] == "1"
-        assert environment["HPO_LINK_IMMUTABLE_DATA__HPO_VERSION"] == "2026-09-01"
-        assert environment["HPO_LINK_IMMUTABLE_DATA__HPOA_VERSION"] == "2026-09-02"
+        assert environment["HPO_LINK_IMMUTABLE_DATA__HPO_VERSION"] == "2026-12-09"
+        assert environment["HPO_LINK_IMMUTABLE_DATA__HPOA_VERSION"] == "2026-12-09"
 
 
 def _tree_sha256(path: Path) -> str:
